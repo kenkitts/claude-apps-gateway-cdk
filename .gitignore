@@ -1,0 +1,52 @@
+# Python
+*.swp
+*.pyc
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# CDK build output
+# cdk.out is intentionally excluded — it contains synthesized CloudFormation
+# templates and Docker image assets. Regenerate with `cdk synth`.
+cdk.out/
+cdk.out[0-9]*/
+.cdk.staging/
+
+# CDK context may contain account/region info and account IDs.
+# Excluded to avoid exposing AWS account numbers in a public repo.
+# Regenerated automatically on first `cdk synth` in a new environment.
+cdk.context.json
+
+# Node (if CDK CLI is installed locally)
+node_modules/
+package-lock.json
+
+# VPN certificates — NEVER commit
+# easy-rsa/easyrsa3/pki/ contains the CA private key and issued certs.
+# If easy-rsa is cloned into this repo for convenience, exclude the PKI dir.
+easy-rsa/easyrsa3/pki/
+*.key
+*.p12
+*.pfx
+# Exception: example/placeholder .key files in docs are fine, but
+# there are none in this project.
+
+# Local cert copies (from README's Client VPN setup procedure)
+~/claude-gateway-vpn-certs/
+
+# Secrets / credentials — never commit
+*.env
+.env*
+*.pem
+
+# macOS
+.DS_Store
+
+# Private deployment notes — not for public repos
+PLAN.md
+
+# Editor
+.idea/
+.vscode/
+*.swp

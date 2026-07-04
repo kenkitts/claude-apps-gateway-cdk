@@ -1,0 +1,84 @@
+# Claude Apps Gateway configuration.
+#
+# Baked into the Docker image at build time (decision #8, PLAN.md) — this
+# file contains NO literal secret values. Every sensitive field uses ${VAR}
+# expansion, resolved from real environment variables injected by ECS from
+# Secrets Manager at container start (see stacks/gateway_stack.py).
+#
+# Run with: claude gateway --config /etc/claude/gateway.yaml
+
+listen:
+  host: 0.0.0.0
+  port: 8080
+  public_url: https://claude-gateway.YOUR_DOMAIN
+  # ALB is in the same VPC's private subnets; trusted_proxies is set to the
+  # VPC CIDR so X-Forwarded-For is honored only from the ALB.
+  # Confirmed 2026-07-01: matches the explicit ip_addresses set on the VPC
+  # construct in stacks/network_stack.py. If that CIDR ever changes, update
+  # this value to match.
+  trusted_proxies: [10.0.0.0/16]
+
+oidc:
+  issuer: https://YOUR_OKTA_ORG.okta.com
+  client_id: YOUR_OIDC_CLIENT_ID
+  client_secret: ${OIDC_CLIENT_SECRET}
+  allowed_email_domains: [your-company.com]
+  # REQUIRED: Okta ORG authorization
+  # server (no /oauth2/default path), which emits a thin id_token that
+  # omits email and groups. userinfo_fallback fills them from /userinfo.
+  userinfo_fallback: true
+  scopes: [openid, profile, email, offline_access, groups]
+  # groups scope causes Okta to include the groups claim in the id_token
+  # (requires a groups claim filter on the Okta app registration).
+  # userinfo_fallback above also fetches groups from /userinfo as a fallback
+  # when the id_token omits them.
+
+session:
+  jwt_secret: ${GATEWAY_JWT_SECRET}
+  ttl_hours: 1
+
+store:
+  # Assembled by the container entrypoint wrapper (see Dockerfile) from
+  # PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD/PGSSLMODE env vars into a
+  # single postgres:// URL, exported as GATEWAY_POSTGRES_URL before the
+  # gateway binary starts.
+  postgres_url: ${GATEWAY_POSTGRES_URL}
+
+upstreams:
+  - provider: bedrock
+    region: us-east-1
+    auth: {}   # AWS default credential chain — resolves via the ECS task role
+
+auto_include_builtin_models: true
+
+# Admin API for spend limits. write_keys grants full access to
+# POST/DELETE /v1/organizations/spend_limits. read_keys grants GET-only.
+# The key values are injected from Secrets Manager at container start.
+# Set caps after deploy with:
+#   curl -sS https://claude-gateway.YOUR_DOMAIN/v1/organizations/spend_limits \
+#     -H "x-api-key: <write_key>" -H "Content-Type: application/json" \
+#     -d '{"scope":{"type":"organization"},"amount":"50000","period":"monthly"}'
+admin:
+  write_keys:
+    - { id: admin, key: "${GATEWAY_ADMIN_WRITE_KEY}" }
+  read_keys:
+    - { id: reporting, key: "${GATEWAY_ADMIN_READ_KEY}" }
+  admin_groups: [Claude-Code-Admins]
+  blocked_message: "Spend limit reached. Contact your admin to increase your cap."
+  group_limit_mode: max
+
+# Telemetry to the standalone ADOT collector, reached via a second HTTPS
+# listener on the gateway's own ALB at :4318 (decision #9, revised
+# 2026-07-02). The collector runs as its own ECS service, NOT a same-task
+# sidecar reached over localhost -- an earlier version of this config
+# used http://localhost:4318, which the gateway's own SSRF guard rejected
+# in production with ECONNREFUSED_SSRF ("blocked (cloud metadata /
+# link-local)"), since the guard treats loopback as untrusted regardless
+# of what's actually listening there. The collector forwards metrics only
+# to CloudWatch Metrics via the awsemf exporter -- see adot_collector/config.yaml.
+telemetry:
+  forward_to:
+    - url: https://claude-gateway.YOUR_DOMAIN:4318
+      metrics: true
+      logs: false
+      traces: false

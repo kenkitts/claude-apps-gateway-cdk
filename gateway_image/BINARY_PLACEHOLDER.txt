@@ -1,0 +1,47 @@
+STATUS: RESOLVED. Dockerfile fetches and verifies the claude binary
+automatically at build time. Both the manifest schema and the binary
+download URL pattern have been independently confirmed against the live
+endpoint (2026-07-01) — nothing in this fetch stage is a guess anymore.
+
+  https://downloads.claude.ai/claude-code-releases/2.1.195/manifest.json
+
+Real schema (confirmed):
+  {
+    "version": "2.1.195",
+    "commit": "...",
+    "buildDate": "...",
+    "platforms": {
+      "linux-x64": { "binary": "claude", "checksum": "<sha256>", "size": N },
+      ... (darwin-arm64, darwin-x64, linux-arm64, linux-x64-musl,
+           linux-arm64-musl, win32-x64, win32-arm64)
+    }
+  }
+
+No "url" field exists per-platform — only "binary" (filename), "checksum",
+and "size". The Dockerfile now correctly reads "binary" and constructs the
+download URL from the same base path as the manifest itself:
+
+  https://downloads.claude.ai/claude-code-releases/<version>/<platform>/<binary>
+
+## What's fully verified vs. still inferred
+
+VERIFIED (confirmed by actually fetching/checking):
+  - Manifest URL: https://downloads.claude.ai/claude-code-releases/<version>/manifest.json
+  - Manifest schema: platforms.<platform>.checksum, platforms.<platform>.binary
+  - GPG key fingerprint check (per docs)
+  - Manifest signature verification (per docs)
+  - Binary download URL pattern: confirmed 2026-07-01 via
+    `curl -fsSLI https://downloads.claude.ai/claude-code-releases/2.1.195/linux-x64/claude`
+    → HTTP/2 200. The Dockerfile's BINARY_URL construction is correct.
+
+Nothing remaining in this fetch stage is unverified. The Dockerfile's
+fetch stage should build successfully as-is for CLAUDE_CODE_VERSION
+2.1.195 / linux-x64. If you bump the pinned version later, this same
+pattern should still hold (the version is just a path segment), but a
+quick re-check with the same curl command costs nothing.
+
+## To change the pinned version
+
+Edit CLAUDE_CODE_VERSION in gateway_image/Dockerfile. Must be:
+  - >= 2.1.195 (minimum version with `claude gateway` subcommand support)
+  - >= 2.1.89 (first release with a detached manifest signature)

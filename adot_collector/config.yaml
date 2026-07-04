@@ -1,0 +1,75 @@
+# ADOT (AWS Distro for OpenTelemetry) Collector configuration.
+#
+# Runs as a STANDALONE ECS Fargate service (not a same-task sidecar).
+# The gateway's SSRF guard rejects loopback destinations, so a sidecar
+# reached via localhost cannot work. This collector receives OTLP/HTTP
+# from the gateway via the ALB's second listener on :4318 (same ALB,
+# same ACM cert, separate target group from the :443 gateway traffic).
+# Forwards to CloudWatch Metrics via the awsemf exporter using the
+# "ClaudeGateway" namespace. Metrics only — no logs or traces.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      # gRPC intentionally not enabled — the gateway docs state OTLP/gRPC
+      # is not supported by Claude apps gateway, HTTP only.
+
+processors:
+  batch:
+    timeout: 10s
+
+exporters:
+  awsemf:
+    region: us-east-1
+    namespace: ClaudeGateway
+    log_group_name: /claude-gateway/metrics
+    log_stream_name: adot
+    # NoDimensionRollup: only emit the dimension sets declared in
+    # metric_declarations below. Without this, awsemf also generates
+    # OTelLib-prefixed combos for every attribute, producing noisy
+    # extra metric series and suppressing the clean bare rollups we want.
+    dimension_rollup_option: "NoDimensionRollup"
+    # metric_declarations controls which dimension combinations are emitted
+    # as CloudWatch Metrics. Without this, awsemf emits all 16+ OTLP
+    # attributes as dimensions -- exceeding CloudWatch's 10-dimension limit
+    # and making SEARCH() queries impossible. Each entry here produces a
+    # separate metric series with only those dimensions, enabling standard
+    # CloudWatch SEARCH() and get-metric-statistics queries on the dashboard.
+    #
+    # Declared rollups for claude_code.token.usage:
+    #   {type}              -- org-wide hourly trend by token type
+    #   {user.email}        -- daily totals per user
+    #   {user.email, type}  -- per-user breakdown by type
+    #   {model}             -- daily totals by model
+    #   {query_source}      -- main (human) vs subagent (autonomous)
+    #   {user.groups}       -- daily totals by IdP group
+    metric_declarations:
+      - dimensions:
+          - ["type"]
+          - ["user.email"]
+          - ["user.email", "type"]
+          - ["model"]
+          - ["query_source"]
+          - ["user.groups"]
+        metric_name_selectors:
+          - "^claude_code\\.token\\.usage$"
+      - dimensions:
+          - ["user.email"]
+          - ["model"]
+          - ["user.email", "model"]
+          - ["user.groups"]
+        metric_name_selectors:
+          - "^claude_code\\.cost\\.usage$"
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [awsemf]
+
+  telemetry:
+    logs:
+      level: info
