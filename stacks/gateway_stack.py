@@ -253,7 +253,7 @@ class GatewayStack(Stack):
         certificate = acm.Certificate.from_certificate_arn(
             self,
             "GatewayCertificate",
-            "arn:aws:acm:us-east-1:YOUR_ACCOUNT_ID:certificate/YOUR_CERT_ID",
+            "arn:aws:acm:us-east-1:YOUR_ACCOUNT_ID:certificate/YOUR_GATEWAY_CERT_ID",
         )
         listener = alb.add_listener(
             "HttpsListener",

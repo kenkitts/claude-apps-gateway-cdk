@@ -30,23 +30,22 @@ from stacks.dashboard_stack import DashboardStack
 # ---------------------------------------------------------------------------
 AWS_REGION = "us-east-1"
 
-OIDC_ISSUER = "https://YOUR_OKTA_ORG.okta.com"
+OIDC_ISSUER = "https://YOUR_OKTA_DOMAIN.okta.com"
 OIDC_CLIENT_ID = "YOUR_OIDC_CLIENT_ID"
 # Existing secret, NOT created by this stack. JSON key expected: OIDC_CLIENT_SECRET
 OIDC_CLIENT_SECRET_ARN = (
-    "arn:aws:secretsmanager:us-east-1:YOUR_ACCOUNT_ID:"
-    "secret:dev/claude-gateway/oidc-client-secret-XXXXXX"
+    "arn:aws:secretsmanager:us-east-1:YOUR_ACCOUNT_ID:secret:dev/claude-gateway/oidc-client-secret-XXXXXX"
 )
 
-ALLOWED_EMAIL_DOMAIN = "example.com"
+ALLOWED_EMAIL_DOMAIN = "YOUR_DOMAIN.com"
 GATEWAY_PUBLIC_URL = "https://claude-gateway.YOUR_DOMAIN"
 
 # Client VPN — mutual TLS. These ARNs do NOT exist until you run the
 # easy-rsa procedure and import the resulting certs into ACM yourself.
 # See README.md "Client VPN setup" for the exact commands. Placeholder
 # values below WILL fail cdk synth/deploy until replaced with real ARNs.
-VPN_SERVER_CERTIFICATE_ARN = "arn:aws:acm:us-east-1:YOUR_ACCOUNT_ID:certificate/REPLACE_ME_SERVER"
-VPN_CLIENT_CERTIFICATE_ARN = "arn:aws:acm:us-east-1:YOUR_ACCOUNT_ID:certificate/REPLACE_ME_CLIENT"
+VPN_SERVER_CERTIFICATE_ARN = "arn:aws:acm:us-east-1:YOUR_ACCOUNT_ID:certificate/YOUR_VPN_SERVER_CERT_ID"
+VPN_CLIENT_CERTIFICATE_ARN = "arn:aws:acm:us-east-1:YOUR_ACCOUNT_ID:certificate/YOUR_VPN_CLIENT_CERT_ID"
 VPN_CLIENT_CIDR = "10.100.0.0/22"
 
 app = cdk.App()

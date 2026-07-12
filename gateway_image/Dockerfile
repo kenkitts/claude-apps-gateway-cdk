@@ -1,4 +1,4 @@
-# Claude Apps Gateway container image. Build: 2026-07-03
+# Claude Apps Gateway container image.
 #
 # Per the deployment guide's "Container image" requirements:
 #   - Must use the native `claude` binary (glibc build) — the gateway
@@ -8,40 +8,24 @@
 #     images have no writable home for the invoking user.
 #   - Command is: claude gateway --config /etc/claude/gateway.yaml
 #
-# This build fetches the pinned release binary from Anthropic's official
-# release bucket and verifies it against the GPG-signed manifest.json,
-# exactly per "Binary integrity and code signing" in the Claude Code setup
-# docs (https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing).
-# No pre-downloaded binary is required — this avoids committing a binary
-# artifact to source control.
+# This build resolves the latest released version at build time by fetching
+# https://downloads.claude.ai/claude-code-releases/latest (returns a bare
+# version string, e.g. "2.1.198"), then downloads and verifies the binary
+# against the GPG-signed manifest.json, exactly per "Binary integrity and
+# code signing" in the Claude Code setup docs
+# (https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing).
 #
-# To bump the pinned version, change CLAUDE_CODE_VERSION below. Must be
-# >= 2.1.195 (the gateway subcommand's minimum version) and >= 2.1.89
-# (the first release with a detached manifest signature).
-#
-# Bumped 2.1.195 -> 2.1.198 on 2026-07-02: the deployed gateway was
-# rejecting claude-sonnet-5 with "not in the operator's model allowlist"
-# despite auto_include_builtin_models: true and no restrictive
-# managed.policies block. Root-caused via `curl https://claude-gateway
-# .../ | grep -i version`, confirming the running gateway was still on
-# 2.1.195 -- pinned before claude-sonnet-5's Bedrock release (confirmed
-# via `aws bedrock list-foundation-models`: startOfLifeTime 2026-06-30).
-# 2.1.195's builtin model catalog predates that release and has no
-# mapping for it. 2.1.198 was confirmed to be a real released version
-# two ways: it's what the CLI already installed on the operator's own
-# machine reports via `/status`, and its manifest.json exists at the
-# release bucket URL below (confirmed via a successful fetch, not
-# guessed). NOT independently confirmed that 2.1.198's release notes
-# specifically add claude-sonnet-5 to the builtin catalog -- if this
-# version still doesn't resolve the model after redeploy, check the
-# actual "What's New" changelog entries for whichever version does.
+# Pass --build-arg CLAUDE_CODE_VERSION=x.y.z to pin to a specific release
+# (e.g. for a rollback). Must be >= 2.1.195 (gateway subcommand minimum)
+# and >= 2.1.89 (first release with a detached manifest signature).
 
 # ---------------------------------------------------------------------------
 # Stage 1: fetch + verify the claude binary
 # ---------------------------------------------------------------------------
 FROM debian:bookworm-slim AS fetch
 
-ARG CLAUDE_CODE_VERSION=2.1.198
+# Leave empty to resolve latest at build time; override to pin a release.
+ARG CLAUDE_CODE_VERSION=
 ARG CLAUDE_CODE_PLATFORM=linux-x64
 # Anthropic's release signing key fingerprint — verified against the value
 # published in the Claude Code docs. If this ever fails to match, STOP and
@@ -49,7 +33,7 @@ ARG CLAUDE_CODE_PLATFORM=linux-x64
 ARG EXPECTED_KEY_FINGERPRINT="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends curl gnupg ca-certificates && \
+    apt-get install -y --no-install-recommends curl gnupg ca-certificates jq && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /fetch
@@ -62,21 +46,33 @@ RUN curl -fsSL https://downloads.claude.ai/keys/claude-code.asc | gpg --import &
         exit 1; \
     fi
 
-# 2. Download the manifest and its detached signature for the pinned version.
+# 2. Resolve the version: use the build arg if provided, otherwise fetch latest.
 RUN REPO=https://downloads.claude.ai/claude-code-releases && \
-    curl -fsSLO "$REPO/${CLAUDE_CODE_VERSION}/manifest.json" && \
-    curl -fsSLO "$REPO/${CLAUDE_CODE_VERSION}/manifest.json.sig"
+    if [ -n "${CLAUDE_CODE_VERSION}" ]; then \
+        VERSION="${CLAUDE_CODE_VERSION}"; \
+        echo "Using pinned version: ${VERSION}"; \
+    else \
+        VERSION=$(curl -fsSL "$REPO/latest"); \
+        if [ -z "$VERSION" ] || ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then \
+            echo "FATAL: could not resolve latest version (got: '$VERSION')" >&2; \
+            exit 1; \
+        fi; \
+        echo "Resolved latest version: ${VERSION}"; \
+    fi && \
+    echo "$VERSION" > /fetch/version.txt && \
+    curl -fsSLO "$REPO/${VERSION}/manifest.json" && \
+    curl -fsSLO "$REPO/${VERSION}/manifest.json.sig"
 
 # 3. Verify the manifest signature. Fails the build if verification fails.
 RUN gpg --verify manifest.json.sig manifest.json
 
 # 4. Extract the expected checksum and binary filename for our platform
 #    from the verified manifest, download the binary, and verify its
-#    checksum matches. Confirmed manifest.json schema (2026-07-01):
+#    checksum matches. Confirmed manifest.json schema:
 #    { "platforms": { "linux-x64": { "binary": "claude", "checksum": "...", "size": N } } }
 #    — there is no "url" field; the download path is constructed from the
 #    release base path + platform + the "binary" filename.
-RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/* && \
+RUN VERSION=$(cat /fetch/version.txt) && \
     EXPECTED_SUM=$(jq -r ".platforms[\"${CLAUDE_CODE_PLATFORM}\"].checksum" manifest.json) && \
     BINARY_FILENAME=$(jq -r ".platforms[\"${CLAUDE_CODE_PLATFORM}\"].binary" manifest.json) && \
     if [ "$EXPECTED_SUM" = "null" ] || [ -z "$EXPECTED_SUM" ]; then \
@@ -87,7 +83,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /v
         echo "FATAL: no binary filename found for platform ${CLAUDE_CODE_PLATFORM} in manifest.json" >&2; \
         exit 1; \
     fi && \
-    BINARY_URL="https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/${CLAUDE_CODE_PLATFORM}/${BINARY_FILENAME}" && \
+    BINARY_URL="https://downloads.claude.ai/claude-code-releases/${VERSION}/${CLAUDE_CODE_PLATFORM}/${BINARY_FILENAME}" && \
+    echo "Downloading claude ${VERSION} from ${BINARY_URL}" && \
     curl -fsSLo claude "$BINARY_URL" && \
     ACTUAL_SUM=$(sha256sum claude | awk '{print $1}') && \
     if [ "$ACTUAL_SUM" != "$EXPECTED_SUM" ]; then \

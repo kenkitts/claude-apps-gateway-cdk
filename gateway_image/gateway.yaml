@@ -19,10 +19,10 @@ listen:
   trusted_proxies: [10.0.0.0/16]
 
 oidc:
-  issuer: https://YOUR_OKTA_ORG.okta.com
+  issuer: https://YOUR_OKTA_DOMAIN.okta.com
   client_id: YOUR_OIDC_CLIENT_ID
   client_secret: ${OIDC_CLIENT_SECRET}
-  allowed_email_domains: [your-company.com]
+  allowed_email_domains: [YOUR_DOMAIN.com]
   # REQUIRED: Okta ORG authorization
   # server (no /oauth2/default path), which emits a thin id_token that
   # omits email and groups. userinfo_fallback fills them from /userinfo.
