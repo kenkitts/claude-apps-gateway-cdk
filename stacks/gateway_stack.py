@@ -226,11 +226,22 @@ class GatewayStack(Stack):
             "GatewayService",
             cluster=cluster,
             task_definition=task_definition,
-            desired_count=1,  # v1 starting point, see PLAN.md open Q5
+            desired_count=2,
             vpc_subnets=ec2.SubnetSelection(subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS),
             security_groups=[gateway_security_group],
             assign_public_ip=False,
             health_check_grace_period=Duration.seconds(60),
+        )
+
+        # Autoscaling: floor of 2 tasks so the service never drops below
+        # that, even during scale-in events.
+        gateway_scaling = service.auto_scale_task_count(
+            min_capacity=2,
+            max_capacity=4,
+        )
+        gateway_scaling.scale_on_cpu_utilization(
+            "GatewayCpuScaling",
+            target_utilization_percent=70,
         )
 
         # -----------------------------------------------------------
@@ -352,10 +363,21 @@ class GatewayStack(Stack):
             "AdotCollectorService",
             cluster=cluster,
             task_definition=adot_task_definition,
-            desired_count=1,
+            desired_count=2,
             vpc_subnets=ec2.SubnetSelection(subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS),
             security_groups=[adot_collector_security_group],
             assign_public_ip=False,
+        )
+
+        # Autoscaling: floor of 2 tasks so telemetry collection stays
+        # available even during scale-in.
+        adot_scaling = adot_service.auto_scale_task_count(
+            min_capacity=2,
+            max_capacity=4,
+        )
+        adot_scaling.scale_on_cpu_utilization(
+            "AdotCpuScaling",
+            target_utilization_percent=70,
         )
 
         # Second HTTPS listener on the SAME ALB, same cert, different

@@ -60,6 +60,7 @@ env = cdk.Environment(
 # cluster/service/task definition, ALB, Secrets Manager secrets, etc.)
 # via CloudFormation's tag propagation.
 cdk.Tags.of(app).add("auto-delete", "no")
+cdk.Tags.of(app).add("project", "claude-gateway")
 
 network_stack = NetworkStack(
     app,
